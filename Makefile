@@ -6,6 +6,7 @@
 #   make compare     build/ vs rehydratedVaultBuild/ -> graph diff
 #
 #   make roundtrip   runs all four in order
+#   make html        "Vault-LD Example"  -> site/              (vault -> HTML)
 #   make test        security regression suite (scripts/test_security.py)
 #   make clean       removes venv-independent outputs
 #
@@ -30,8 +31,9 @@ PY := $(VENVBIN)/python
 BUILD      := build
 REHYDRATED := rehydratedVault
 REBUILD    := rehydratedVaultBuild
+SITE       := site
 
-.PHONY: venv export query rehydrate rebuild compare roundtrip test clean
+.PHONY: venv export query rehydrate rebuild compare roundtrip html test clean
 
 $(PY): scripts/requirements.txt
 	$(SYSPY) -m venv $(VENV)
@@ -58,10 +60,13 @@ compare: venv
 
 roundtrip: export rehydrate rebuild compare
 
+html: venv
+	$(PY) scripts/vault_to_html.py "$(VAULT)" --out-dir $(SITE)
+
 # Every guarantee in SECURITY.md is pinned as a test: a PR that weakens a
 # security patch fails here before it fails a human review.
 test: venv
 	$(PY) -m unittest discover -s scripts -p "test_*.py" -v
 
 clean:
-	rm -rf $(BUILD) $(REHYDRATED) $(REBUILD)
+	rm -rf $(BUILD) $(REHYDRATED) $(REBUILD) $(SITE)

@@ -37,6 +37,7 @@ Both directions work because of the **roundtrip**. Since the frontmatter is YAML
 - **`Vault-LD Example/`**: a complete, copyable vault that demonstrates every rule in the spec. It holds one ontology (`Culinary`), one controlled vocabulary (`Difficulty Levels`), and one instance (`hummus`). Its root `context.jsonld` composes the Culinary ontology's own context, showing how multiple contexts compose (SPEC §4.2).
 - **`scripts/vault_to_rdf.py`**: a reference exporter that projects a vault to RDF — see [Exporting to RDF](#exporting-to-rdf) below.
 - **`scripts/rdf_to_vault.py`**: the reference ingester running the other way, RDF → vault — see [Ingesting RDF](#ingesting-rdf) below. Together the two tools close the roundtrip.
+- **`scripts/vault_to_html.py`**: a reference renderer that turns a vault into a browsable static HTML site with search — see [Rendering to HTML](#rendering-to-html) below.
 
 ## Exporting to RDF
 
@@ -62,6 +63,16 @@ python scripts/rdf_to_vault.py MyVault foreign-ontology.ttl
 ```
 
 See **[INGEST.md](scripts/INGEST.md)** for the full usage guide and the fidelity rules. Because the two tools are inverses, `vault → RDF → vault` is a no-op and `RDF → vault → RDF` is graph-isomorphic.
+
+## Rendering to HTML
+
+`scripts/vault_to_html.py` renders a vault as a browsable static HTML site: one page per instance note, wiki links turned into real cross-page hyperlinks (and backlinks, for free), and a baked-in JSON search index — no server, no network fetch, so the output works opened straight off disk or served from any static host. Links that land on a schema note (a class, property, or concept) still resolve, but render as unlinked, styled text: this tool is scoped to the instance layer — the vault you actually read day to day — not an ontology browser.
+
+```sh
+pip install pyyaml markdown-it-py && python scripts/vault_to_html.py "Vault-LD Example" --out-dir site
+```
+
+See **[HTML.md](scripts/HTML.md)** for the full usage guide, how links render, and the escaping guarantees that keep a cloned vault's content from becoming executable HTML.
 
 ## A taste
 

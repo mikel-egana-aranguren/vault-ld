@@ -409,5 +409,95 @@ class TestExportContainment(TmpDirTest):
         self.assertIn("remote context not fetched", r.stderr)
 
 
+# ---------------------------------------------------------------------------
+# vault_to_html.py: the vault (and therefore every note body and frontmatter
+# value) is untrusted content that ends up embedded in generated HTML, so
+# escaping is this tool's whole XSS defence (SECURITY.md).
+# ---------------------------------------------------------------------------
+
+class TestHtmlRenderSecurity(TmpDirTest):
+    def make_vault(self) -> Path:
+        vault = self.tmp / "vault"
+        vault.mkdir()
+        (vault / "context.jsonld").write_text(json.dumps({
+            "@context": {"@base": "https://example.org/", "type": "@type", "id": "@id"}
+        }), encoding="utf-8")
+        return vault
+
+    def render(self, vault: Path) -> subprocess.CompletedProcess:
+        r = run_tool("vault_to_html.py", vault, "--out-dir", self.tmp / "site", cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r
+
+    def test_raw_html_in_body_is_escaped_not_executed(self):
+        vault = self.make_vault()
+        (vault / "evil.md").write_text(
+            "---\ntype: Thing\n---\n\n"
+            "<script>alert('body-script')</script>\n\n"
+            "<img src=x onerror=alert(1)>\n",
+            encoding="utf-8")
+        self.render(vault)
+        out = (self.tmp / "site" / "evil.html").read_text(encoding="utf-8")
+        self.assertNotIn("<script>alert", out)
+        self.assertNotIn("<img src=x onerror", out)
+        self.assertIn("&lt;script&gt;alert", out)
+        self.assertIn("&lt;img src=x onerror", out)
+
+    def test_frontmatter_value_is_escaped(self):
+        vault = self.make_vault()
+        (vault / "evil.md").write_text(
+            '---\ntype: Thing\ncomment: "<img src=x onerror=alert(1)>"\n---\n\nbody\n',
+            encoding="utf-8")
+        self.render(vault)
+        out = (self.tmp / "site" / "evil.html").read_text(encoding="utf-8")
+        self.assertNotIn("<img src=x onerror", out)
+        self.assertIn("&lt;img src=x onerror", out)
+
+    def test_script_close_sequence_in_note_cannot_break_out_of_search_index(self):
+        # a note containing a literal "</script>" must not be able to
+        # terminate the embedded JSON <script> block early
+        vault = self.make_vault()
+        (vault / "evil.md").write_text(
+            "---\ntype: Thing\n---\n\n"
+            "Breaking out: </script><script>alert(2)</script>\n",
+            encoding="utf-8")
+        self.render(vault)
+        out = (self.tmp / "site" / "evil.html").read_text(encoding="utf-8")
+        index_block = out.split('id="vl-search-index">', 1)[1].split("</script>", 1)[0]
+        self.assertNotIn("<script>alert(2)", index_block)
+
+    def test_symlinked_note_not_rendered(self):
+        secret = self.tmp / "secret.md"
+        secret.write_text("---\ntype: Thing\n---\n\nSECRET-CANARY\n", encoding="utf-8")
+        vault = self.make_vault()
+        os.symlink(secret, vault / "leak.md")
+        r = self.render(vault)
+        self.assertIn("symlink", r.stderr)
+        self.assertFalse((self.tmp / "site" / "leak.html").exists())
+
+    def test_dot_directories_are_not_walked(self):
+        # a vendored dependency (.venv, .git, ...) ships its own markdown;
+        # it must never be published as if it were a note
+        vault = self.make_vault()
+        vendored = vault / ".venv" / "pkg"
+        vendored.mkdir(parents=True)
+        (vendored / "readme.md").write_text("# Not a note\n", encoding="utf-8")
+        (vault / "real.md").write_text("---\ntype: Thing\n---\n\n# Real\n", encoding="utf-8")
+        self.render(vault)
+        self.assertTrue((self.tmp / "site" / "real.html").exists())
+        self.assertFalse((self.tmp / "site" / ".venv").exists())
+
+    def test_colon_in_filename_gets_safe_relative_prefix(self):
+        # RFC 3986 §4.2: a relative reference whose first segment contains a
+        # ':' before any '/' parses as an absolute URI with that scheme.
+        vault = self.make_vault()
+        (vault / "a.md").write_text(
+            '---\ntype: Thing\nrelated: "[[evil:name]]"\n---\n\nbody\n', encoding="utf-8")
+        (vault / "evil:name.md").write_text("---\ntype: Thing\n---\n\nbody\n", encoding="utf-8")
+        self.render(vault)
+        out = (self.tmp / "site" / "a.html").read_text(encoding="utf-8")
+        self.assertIn('href="./evil:name.html"', out)
+
+
 if __name__ == "__main__":
     unittest.main()

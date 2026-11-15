@@ -17,9 +17,12 @@ both sides of the roundtrip as untrusted input:
 - **An RDF file** to be ingested may come from a foreign ontology. Every
   triple in it — including `vld:path` placement hints — is
   attacker-controllable content.
+- **A vault rendered to HTML** is published for other people to open in a
+  browser, so the same attacker-controllable notes now have a direct path to
+  that browser's DOM unless every value is escaped on the way out.
 
-The reference scripts (`scripts/vault_to_rdf.py`, `scripts/rdf_to_vault.py`)
-therefore guarantee:
+The reference scripts (`scripts/vault_to_rdf.py`, `scripts/rdf_to_vault.py`,
+`scripts/vault_to_html.py`) therefore guarantee:
 
 - **No network I/O.** Export refuses to fetch remote `@context` documents;
   ingest disables outbound requests for the whole process before parsing, so
@@ -33,7 +36,11 @@ therefore guarantee:
 - **Reads and writes stay inside the vault.** Context references, `vld:path`
   placement hints, and copied context files are rejected if they are
   absolute, contain `..`, or resolve outside the tree they belong to. Notes
-  reached through symlinks are skipped.
+  reached through symlinks are skipped. `vault_to_html.py` applies the same
+  rule to its own writes: every page it emits is re-checked against
+  `--out-dir` before it happens, and it never walks into a dot-directory
+  (`.git`, `.venv`, `.obsidian`, …) — a vendored dependency's own bundled
+  Markdown must never be published as if it were a note.
 - **Bounded parsing.** Frontmatter is parsed with a YAML SafeLoader variant
   that additionally refuses aliases (no "billion laughs" expansion) and is
   capped at 1 MiB per note — the cap binds *before* the file is read into
@@ -41,7 +48,21 @@ therefore guarantee:
   documents are capped at 4 MiB, and malformed frontmatter, undecodable
   notes, or unparseable context JSON skip the input instead of aborting the
   sweep (an unusable *root* context is a hard error — it decides where
-  subjects mint — and is never overwritten).
+  subjects mint — and is never overwritten). `vault_to_html.py` applies the
+  same 1 MiB cap to frontmatter and an additional 10 MiB cap to a note's
+  body, so one oversized file cannot stall a render of the whole vault.
+- **HTML output is escaped, not trusted.** `vault_to_html.py` renders
+  Markdown bodies with `markdown-it-py`'s `html` option explicitly disabled
+  (the library itself defaults it to `True`), so a literal `<script>` or
+  `<img onerror=…>` in a note's body or frontmatter renders as inert escaped
+  text rather than an executable tag. The baked-in JSON search index is
+  embedded in a `<script>` tag with every `</` escaped to `<\/`, so a note
+  containing a literal `</script>` cannot terminate that block early. Every
+  generated relative link is forced to start with `./` or `../`: RFC 3986
+  §4.2 makes a relative reference whose first path segment contains a `:`
+  indistinguishable from an absolute URI with that scheme, and vault file
+  names are untrusted content that can (and in this repo's own test vault,
+  does) contain colons.
 - **No frontmatter injection.** Every generated YAML key and value is either
   verified to re-parse to exactly itself or emitted quoted, so a hostile IRI
   localname (a newline, a `: `) becomes inert data, never an extra
@@ -67,9 +88,10 @@ actions to full commit SHAs.
 ## Dependencies
 
 `scripts/requirements.txt` pins exact versions. When bumping, review the
-rdflib and PyYAML changelogs/advisories — in particular, ingest relies on
-network access staying disabled regardless of rdflib's own remote-fetch
-defaults.
+rdflib, PyYAML, and markdown-it-py changelogs/advisories — in particular,
+ingest relies on network access staying disabled regardless of rdflib's own
+remote-fetch defaults, and the HTML renderer relies on `html=False` staying
+an explicit option it sets rather than markdown-it-py's own default.
 
 ## Supported versions
 

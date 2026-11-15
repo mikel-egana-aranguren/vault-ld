@@ -14,7 +14,7 @@ Please **open an issue first** using the *Spec change proposal* template. Normat
 
 Once there's rough consensus on the issue, submit a pull request.
 
-**2. Everything else.** The reference tools (`scripts/vault_to_rdf.py`, `scripts/rdf_to_vault.py`), the example vault, the guides (`EXPORT.md`, `INGEST.md`), the README, typos, broken links: a direct pull request is fine, no issue needed.
+**2. Everything else.** The reference tools (`scripts/vault_to_rdf.py`, `scripts/rdf_to_vault.py`, `scripts/vault_to_html.py`), the example vault, the guides (`EXPORT.md`, `INGEST.md`, `HTML.md`), the README, typos, broken links: a direct pull request is fine, no issue needed.
 
 ## How to submit a pull request
 
